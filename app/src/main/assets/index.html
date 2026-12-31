@@ -1,0 +1,411 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ZiptoGit Clone</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = { darkMode: 'class' };
+    (function () {
+      const savedTheme = localStorage.getItem('ziptogit_theme');
+      const prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+      if (savedTheme === 'dark' || (!savedTheme && prefersDark)) {
+        document.documentElement.classList.add('dark');
+      }
+    })();
+  </script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+</head>
+<body class="bg-gray-50 text-gray-900 dark:bg-gray-950 dark:text-gray-100 min-h-screen transition-colors duration-200">
+  <main class="max-w-2xl mx-auto px-4 py-6">
+    <div class="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-2xl shadow-sm p-5">
+      <div class="flex items-start justify-between gap-4 mb-1">
+        <div>
+          <h1 class="text-xl font-bold tracking-tight">ZiptoGit</h1>
+          <p class="text-xs text-gray-500 dark:text-gray-400 mt-1">
+            Unzip locally, preview &amp; scan for secrets, and push selected files in one atomic GitHub commit.
+          </p>
+        </div>
+        <button
+          id="themeToggle"
+          type="button"
+          class="shrink-0 px-3 py-1.5 rounded-lg text-xs font-medium border border-gray-200 dark:border-gray-700 bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-200"
+        >
+          🌙 Dark
+        </button>
+      </div>
+
+      <div class="mt-4 space-y-3.5">
+        <div>
+          <label for="token" class="block text-xs font-semibold mb-1">GitHub Personal Access Token</label>
+          <div class="flex gap-2">
+            <input
+              id="token"
+              type="password"
+              placeholder="ghp_... or github_pat_..."
+              class="flex-1 rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-gray-900 dark:focus:ring-gray-400"
+            />
+            <button
+              id="clearTokenBtn"
+              type="button"
+              class="px-3 py-2 rounded-lg text-xs font-medium bg-gray-200 dark:bg-gray-700 text-gray-800 dark:text-gray-100"
+            >
+              Clear
+            </button>
+          </div>
+          <label class="inline-flex items-center gap-2 mt-1.5 text-xs text-gray-600 dark:text-gray-400 cursor-pointer">
+            <input id="rememberToken" type="checkbox" checked class="rounded border-gray-300 dark:border-gray-600" />
+            Remember token on this device
+          </label>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label for="repo" class="block text-xs font-semibold mb-1">Repository (owner/repo)</label>
+            <input
+              id="repo"
+              type="text"
+              placeholder="octocat/my-repo"
+              class="w-full rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 px-3 py-2 text-sm"
+            />
+          </div>
+          <div>
+            <label for="branch" class="block text-xs font-semibold mb-1">Branch</label>
+            <input
+              id="branch"
+              type="text"
+              value="main"
+              class="w-full rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 px-3 py-2 text-sm"
+            />
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label for="prefix" class="block text-xs font-semibold mb-1">Target Subfolder (optional)</label>
+            <input
+              id="prefix"
+              type="text"
+              placeholder="e.g. src/app"
+              class="w-full rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 px-3 py-2 text-sm"
+            />
+          </div>
+          <div>
+            <label for="message" class="block text-xs font-semibold mb-1">Commit Message</label>
+            <input
+              id="message"
+              type="text"
+              value="Upload ZIP via ZiptoGit Android"
+              class="w-full rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 px-3 py-2 text-sm"
+            />
+          </div>
+        </div>
+
+        <div>
+          <label for="zipfile" class="block text-xs font-semibold mb-1">ZIP Archive</label>
+          <input
+            id="zipfile"
+            type="file"
+            accept=".zip,application/zip"
+            class="w-full rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 px-3 py-2 text-sm file:mr-3 file:py-1 file:px-3 file:rounded-md file:border-0 file:text-xs file:font-medium file:bg-gray-200 dark:file:bg-gray-700"
+          />
+        </div>
+
+        <div id="previewSection" class="hidden border border-gray-200 dark:border-gray-700 rounded-xl overflow-hidden">
+          <div class="flex flex-wrap items-center justify-between gap-2 px-3 py-2 bg-gray-100 dark:bg-gray-800 border-b border-gray-200 dark:border-gray-700 text-xs">
+            <span id="summaryText" class="font-medium">0 files selected</span>
+            <div class="flex gap-1.5">
+              <button id="selectSafeBtn" type="button" class="px-2 py-1 rounded bg-gray-200 dark:bg-gray-700 font-medium">Safe Only</button>
+              <button id="selectAllBtn" type="button" class="px-2 py-1 rounded bg-gray-200 dark:bg-gray-700 font-medium">All</button>
+              <button id="deselectAllBtn" type="button" class="px-2 py-1 rounded bg-gray-200 dark:bg-gray-700 font-medium">None</button>
+            </div>
+          </div>
+          <div id="secretBanner" class="hidden px-3 py-2 text-xs font-medium bg-red-50 dark:bg-red-950/60 text-red-700 dark:text-red-300 border-b border-red-200 dark:border-red-900"></div>
+          <div id="fileList" class="max-h-56 overflow-y-auto divide-y divide-gray-100 dark:divide-gray-800"></div>
+        </div>
+
+        <button
+          id="pushBtn"
+          type="button"
+          disabled
+          class="w-full py-2.5 px-4 rounded-xl bg-gray-900 dark:bg-gray-100 text-white dark:text-gray-900 font-semibold text-sm disabled:opacity-40"
+        >
+          Extract &amp; Push Selected Files
+        </button>
+
+        <pre id="log" class="p-3 rounded-xl bg-gray-100 dark:bg-gray-800 text-gray-800 dark:text-gray-200 text-xs font-mono whitespace-pre-wrap max-h-48 overflow-y-auto">Ready. Choose a ZIP file to preview and scan.</pre>
+      </div>
+    </div>
+  </main>
+
+  <script>
+    const logEl = document.getElementById('log');
+    const pushBtn = document.getElementById('pushBtn');
+    const zipfileInput = document.getElementById('zipfile');
+    const previewSection = document.getElementById('previewSection');
+    const fileListEl = document.getElementById('fileList');
+    const summaryText = document.getElementById('summaryText');
+    const secretBanner = document.getElementById('secretBanner');
+    const tokenInput = document.getElementById('token');
+    const rememberTokenCb = document.getElementById('rememberToken');
+    const clearTokenBtn = document.getElementById('clearTokenBtn');
+    const themeToggle = document.getElementById('themeToggle');
+
+    const TOKEN_STORAGE_KEY = 'ziptogit_github_pat';
+    const THEME_STORAGE_KEY = 'ziptogit_theme';
+    let parsedFiles = [];
+
+    const log = (msg) => { logEl.textContent += `\n${msg}`; logEl.scrollTop = logEl.scrollHeight; };
+
+    function updateThemeLabel() {
+      const isDark = document.documentElement.classList.contains('dark');
+      themeToggle.textContent = isDark ? '☀️ Light' : '🌙 Dark';
+    }
+    updateThemeLabel();
+
+    themeToggle.addEventListener('click', () => {
+      const isDark = document.documentElement.classList.toggle('dark');
+      localStorage.setItem(THEME_STORAGE_KEY, isDark ? 'dark' : 'light');
+      updateThemeLabel();
+    });
+
+    const savedToken = localStorage.getItem(TOKEN_STORAGE_KEY);
+    if (savedToken) { tokenInput.value = savedToken; rememberTokenCb.checked = true; }
+
+    function syncTokenStorage() {
+      const val = tokenInput.value.trim();
+      if (rememberTokenCb.checked && val) localStorage.setItem(TOKEN_STORAGE_KEY, val);
+      else localStorage.removeItem(TOKEN_STORAGE_KEY);
+    }
+
+    tokenInput.addEventListener('input', syncTokenStorage);
+    rememberTokenCb.addEventListener('change', syncTokenStorage);
+    clearTokenBtn.addEventListener('click', () => {
+      tokenInput.value = '';
+      localStorage.removeItem(TOKEN_STORAGE_KEY);
+      log('Saved token cleared from this device.');
+    });
+
+    const SECRET_RULES = [
+      { name: 'Private Key', regex: /-----BEGIN (?:RSA |EC |DSA |OPENSSH |PGP )?PRIVATE KEY-----/ },
+      { name: 'GitHub Token', regex: /\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{36}\b|\bgithub_pat_[A-Za-z0-9_]{80,}\b/ },
+      { name: 'AWS Access Key', regex: /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/ },
+      { name: 'OpenAI Key', regex: /\bsk-(?:proj-)?[A-Za-z0-9_-]{20,}\b/ },
+      { name: 'Google API Key', regex: /\bAIza[0-9A-Za-z\-_]{35}\b/ },
+      { name: 'Stripe Key', regex: /\b(?:sk|rk)_live_[0-9a-zA-Z]{24,}\b/ },
+      { name: 'Slack Token', regex: /\bxox[baprs]-[0-9a-zA-Z-]{10,}\b/ },
+      { name: 'Hardcoded Secret', regex: /(?:api[_-]?key|secret|password|passwd|auth[_-]?token)\s*[:=]\s*["'][A-Za-z0-9\/+_\-=.]{12,}["']/i }
+    ];
+
+    const TEXT_EXT_REGEX = /\.(?:js|jsx|ts|tsx|mjs|cjs|json|env|txt|md|yml|yaml|toml|ini|cfg|conf|py|rb|go|java|php|sh|sql|html|css|xml|properties)$/i;
+
+    function formatBytes(bytes) {
+      if (bytes < 1024) return `${bytes} B`;
+      if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+      return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+    }
+
+    function normalizePaths(paths) {
+      const firstSegments = new Set(paths.map(p => p.split('/')[0]));
+      if (paths.length > 0 && firstSegments.size === 1 && paths.every(p => p.includes('/'))) {
+        const root = [...firstSegments][0] + '/';
+        return (p) => p.slice(root.length);
+      }
+      return (p) => p;
+    }
+
+    async function scanEntry(entry, cleanPath) {
+      const findings = [];
+      const fileName = cleanPath.split('/').pop();
+      if (/^\.env($|\.)/i.test(fileName) && !/\.example$|\.sample$|\.template$/i.test(fileName)) {
+        findings.push('.env file');
+      }
+      if (TEXT_EXT_REGEX.test(cleanPath) || /^\.env/i.test(fileName)) {
+        const text = await entry.async('string');
+        if (text.length < 500000) {
+          for (const rule of SECRET_RULES) {
+            if (rule.regex.test(text)) findings.push(rule.name);
+          }
+        }
+      }
+      return findings;
+    }
+
+    function updateSummary() {
+      const selected = parsedFiles.filter(f => f.checked).length;
+      const flagged = parsedFiles.filter(f => f.findings.length > 0).length;
+      summaryText.textContent = `${selected} of ${parsedFiles.length} files selected`;
+      pushBtn.disabled = selected === 0;
+      if (flagged > 0) {
+        secretBanner.classList.remove('hidden');
+        secretBanner.textContent = `⚠️ ${flagged} file(s) flagged for potential secrets and unchecked by default.`;
+      } else {
+        secretBanner.classList.add('hidden');
+      }
+    }
+
+    function renderFileList() {
+      fileListEl.innerHTML = '';
+      parsedFiles.forEach((item, idx) => {
+        const row = document.createElement('div');
+        row.className = 'flex items-center justify-between gap-2 px-3 py-2 text-xs ' +
+          (item.findings.length > 0 ? 'bg-red-50/70 dark:bg-red-950/30' : '');
+
+        const left = document.createElement('div');
+        left.className = 'flex items-center gap-2 min-w-0';
+
+        const cb = document.createElement('input');
+        cb.type = 'checkbox';
+        cb.checked = item.checked;
+        cb.id = `file-cb-${idx}`;
+        cb.addEventListener('change', () => { item.checked = cb.checked; updateSummary(); });
+
+        const pathLabel = document.createElement('label');
+        pathLabel.htmlFor = cb.id;
+        pathLabel.className = 'font-mono truncate cursor-pointer';
+        pathLabel.textContent = item.cleanPath;
+
+        left.appendChild(cb);
+        left.appendChild(pathLabel);
+
+        const meta = document.createElement('div');
+        meta.className = 'flex items-center gap-2 shrink-0 text-[11px] text-gray-500 dark:text-gray-400';
+        if (item.findings.length > 0) {
+          const badge = document.createElement('span');
+          badge.className = 'px-1.5 py-0.5 rounded bg-red-100 dark:bg-red-900/60 text-red-700 dark:text-red-300 font-semibold';
+          badge.textContent = item.findings.join(', ');
+          meta.appendChild(badge);
+        }
+        const sizeSpan = document.createElement('span');
+        sizeSpan.textContent = formatBytes(item.size);
+        meta.appendChild(sizeSpan);
+
+        row.appendChild(left);
+        row.appendChild(meta);
+        fileListEl.appendChild(row);
+      });
+      updateSummary();
+    }
+
+    document.getElementById('selectSafeBtn').addEventListener('click', () => {
+      parsedFiles.forEach(f => f.checked = f.findings.length === 0);
+      renderFileList();
+    });
+    document.getElementById('selectAllBtn').addEventListener('click', () => {
+      parsedFiles.forEach(f => f.checked = true);
+      renderFileList();
+    });
+    document.getElementById('deselectAllBtn').addEventListener('click', () => {
+      parsedFiles.forEach(f => f.checked = false);
+      renderFileList();
+    });
+
+    zipfileInput.addEventListener('change', async () => {
+      const file = zipfileInput.files[0];
+      parsedFiles = [];
+      if (!file) { previewSection.classList.add('hidden'); pushBtn.disabled = true; return; }
+      logEl.textContent = `Scanning ${file.name}...`;
+      try {
+        const zip = await JSZip.loadAsync(file);
+        const entries = Object.values(zip.files)
+          .filter(f => !f.dir && !f.name.startsWith('__MACOSX/'))
+          .sort((a, b) => a.name.localeCompare(b.name));
+        if (entries.length === 0) throw new Error('No files found in ZIP.');
+        const stripRoot = normalizePaths(entries.map(e => e.name));
+        for (const entry of entries) {
+          const cleanPath = stripRoot(entry.name);
+          const data = await entry.async('uint8array');
+          const findings = await scanEntry(entry, cleanPath);
+          parsedFiles.push({ entry, cleanPath, size: data.byteLength, findings, checked: findings.length === 0 });
+        }
+        previewSection.classList.remove('hidden');
+        renderFileList();
+        const flaggedCount = parsedFiles.filter(f => f.findings.length > 0).length;
+        logEl.textContent = `Scanned ${parsedFiles.length} files (${flaggedCount} flagged).`;
+      } catch (err) {
+        previewSection.classList.add('hidden');
+        pushBtn.disabled = true;
+        logEl.textContent = `Error reading ZIP: ${err.message}`;
+      }
+    });
+
+    async function ghFetch(url, token, options = {}) {
+      const res = await fetch(`https://api.github.com${url}`, {
+        ...options,
+        headers: {
+          'Authorization': `Bearer ${token}`,
+          'Accept': 'application/vnd.github+json',
+          'Content-Type': 'application/json',
+          ...(options.headers || {})
+        }
+      });
+      if (!res.ok) {
+        const err = await res.text();
+        throw new Error(`GitHub API ${res.status}: ${err}`);
+      }
+      return res.json();
+    }
+
+    pushBtn.addEventListener('click', async () => {
+      const token = tokenInput.value.trim();
+      const repo = document.getElementById('repo').value.trim();
+      const branch = document.getElementById('branch').value.trim() || 'main';
+      const prefix = document.getElementById('prefix').value.trim().replace(/^\/|\/$/g, '');
+      const message = document.getElementById('message').value.trim() || 'Upload ZIP contents';
+      const selected = parsedFiles.filter(f => f.checked);
+
+      logEl.textContent = '';
+      if (!token || !repo || selected.length === 0) {
+        log('Error: Token, repo (owner/repo), and at least one file required.');
+        return;
+      }
+
+      pushBtn.disabled = true;
+      try {
+        log(`1. Fetching HEAD of ${repo} (${branch})...`);
+        const refData = await ghFetch(`/repos/${repo}/git/ref/heads/${branch}`, token);
+        const latestCommitSha = refData.object.sha;
+        const commitData = await ghFetch(`/repos/${repo}/git/commits/${latestCommitSha}`, token);
+        const baseTreeSha = commitData.tree.sha;
+
+        log(`2. Uploading ${selected.length} file(s)...`);
+        const treeItems = [];
+        for (let i = 0; i < selected.length; i++) {
+          const item = selected[i];
+          const base64 = await item.entry.async('base64');
+          const targetPath = prefix ? `${prefix}/${item.cleanPath}` : item.cleanPath;
+          const blob = await ghFetch(`/repos/${repo}/git/blobs`, token, {
+            method: 'POST',
+            body: JSON.stringify({ content: base64, encoding: 'base64' })
+          });
+          treeItems.push({ path: targetPath, mode: '100644', type: 'blob', sha: blob.sha });
+          if ((i + 1) % 5 === 0 || i + 1 === selected.length) log(`   Uploaded ${i + 1}/${selected.length}`);
+        }
+
+        log('3. Creating tree...');
+        const newTree = await ghFetch(`/repos/${repo}/git/trees`, token, {
+          method: 'POST',
+          body: JSON.stringify({ base_tree: baseTreeSha, tree: treeItems })
+        });
+        log('4. Creating commit...');
+        const newCommit = await ghFetch(`/repos/${repo}/git/commits`, token, {
+          method: 'POST',
+          body: JSON.stringify({ message, tree: newTree.sha, parents: [latestCommitSha] })
+        });
+        log(`5. Updating '${branch}'...`);
+        await ghFetch(`/repos/${repo}/git/refs/heads/${branch}`, token, {
+          method: 'PATCH',
+          body: JSON.stringify({ sha: newCommit.sha })
+        });
+
+        log(`Done! Commit SHA: ${newCommit.sha}`);
+      } catch (err) {
+        log(`Failed: ${err.message}`);
+      } finally {
+        updateSummary();
+      }
+    });
+  </script>
+</body>
+</html>
