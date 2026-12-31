@@ -1,13 +1,8 @@
-# ZiptoGit Android APK Project
+# ZiptoGit Android APK Project (v1.1)
 
-Ready-to-build Android project wrapping the **ZiptoGit Clone** (`index.html`) inside a native Kotlin `WebView` with:
-- Full file picker support (`onShowFileChooser` for selecting `.zip` files from Android storage)
-- `domStorageEnabled = true` so your GitHub PAT and Dark Mode preference persist in `localStorage`
-- **GitHub Actions cloud build** (`.github/workflows/build-apk.yml`) so you can compile the `.apk` directly on GitHub without a PC or Android Studio.
-
-## Build the APK on GitHub (No PC Required)
-1. Upload this project's files to a new GitHub repository (make sure `.github/workflows/build-apk.yml` is included).
-2. Open the **Actions** tab in your GitHub repository.
-3. Click **Build Android APK** → **Run workflow** (or it starts automatically on push).
-4. Once the green checkmark finishes, open the run and download **`ZiptoGit-debug-apk`** under **Artifacts**.
-5. Extract the downloaded artifact and tap `app-debug.apk` on your Android phone to install.
+Updated with background upload protection and faster uploads:
+- **Foreground Service + WakeLock (`UploadKeepAliveService.kt`)**: Keeps uploads running with a live progress notification even if you switch apps or lock your screen.
+- **`FLAG_KEEP_SCREEN_ON`**: Keeps the screen awake automatically while an upload is active.
+- **Batched Parallel Uploads (5x)**: Uploads 5 files concurrently instead of 1-by-1.
+- **Auto URL Normalizer**: Automatically strips `https://github.com/` and `.git` if you paste a full repository URL.
+- All previous features preserved: Dark Mode, device PAT saving (`localStorage`), root-folder stripping, file preview checkboxes, and client-side secret scanning.

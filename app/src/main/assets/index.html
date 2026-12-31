@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>ZiptoGit Clone</title>
+  <title>ZiptoGit</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script>
     tailwind.config = { darkMode: 'class' };
@@ -24,7 +24,7 @@
         <div>
           <h1 class="text-xl font-bold tracking-tight">ZiptoGit</h1>
           <p class="text-xs text-gray-500 dark:text-gray-400 mt-1">
-            Unzip locally, preview &amp; scan for secrets, and push selected files in one atomic GitHub commit.
+            Unzip locally, preview &amp; scan for secrets, and push selected files fast in the background.
           </p>
         </div>
         <button
@@ -62,7 +62,7 @@
 
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
-            <label for="repo" class="block text-xs font-semibold mb-1">Repository (owner/repo)</label>
+            <label for="repo" class="block text-xs font-semibold mb-1">Repository (owner/repo or URL)</label>
             <input
               id="repo"
               type="text"
@@ -156,7 +156,19 @@
     const THEME_STORAGE_KEY = 'ziptogit_theme';
     let parsedFiles = [];
 
-    const log = (msg) => { logEl.textContent += `\n${msg}`; logEl.scrollTop = logEl.scrollHeight; };
+    const hasAndroidBridge = () => typeof window.AndroidBridge !== 'undefined';
+
+    const log = (msg) => {
+      logEl.textContent += `
+${msg}`;
+      logEl.scrollTop = logEl.scrollHeight;
+    };
+
+    function notifyAndroid(method, ...args) {
+      if (hasAndroidBridge() && typeof window.AndroidBridge[method] === 'function') {
+        try { window.AndroidBridge[method](...args); } catch (_) {}
+      }
+    }
 
     function updateThemeLabel() {
       const isDark = document.documentElement.classList.contains('dark');
@@ -189,12 +201,12 @@
 
     const SECRET_RULES = [
       { name: 'Private Key', regex: /-----BEGIN (?:RSA |EC |DSA |OPENSSH |PGP )?PRIVATE KEY-----/ },
-      { name: 'GitHub Token', regex: /\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{36}\b|\bgithub_pat_[A-Za-z0-9_]{80,}\b/ },
-      { name: 'AWS Access Key', regex: /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/ },
-      { name: 'OpenAI Key', regex: /\bsk-(?:proj-)?[A-Za-z0-9_-]{20,}\b/ },
-      { name: 'Google API Key', regex: /\bAIza[0-9A-Za-z\-_]{35}\b/ },
-      { name: 'Stripe Key', regex: /\b(?:sk|rk)_live_[0-9a-zA-Z]{24,}\b/ },
-      { name: 'Slack Token', regex: /\bxox[baprs]-[0-9a-zA-Z-]{10,}\b/ },
+      { name: 'GitHub Token', regex: /(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{80,}/ },
+      { name: 'AWS Access Key', regex: /(?:AKIA|ASIA)[0-9A-Z]{16}/ },
+      { name: 'OpenAI Key', regex: /sk-(?:proj-)?[A-Za-z0-9_-]{20,}/ },
+      { name: 'Google API Key', regex: /AIza[0-9A-Za-z\-_]{35}/ },
+      { name: 'Stripe Key', regex: /(?:sk|rk)_live_[0-9a-zA-Z]{24,}/ },
+      { name: 'Slack Token', regex: /xox[baprs]-[0-9a-zA-Z-]{10,}/ },
       { name: 'Hardcoded Secret', regex: /(?:api[_-]?key|secret|password|passwd|auth[_-]?token)\s*[:=]\s*["'][A-Za-z0-9\/+_\-=.]{12,}["']/i }
     ];
 
@@ -204,6 +216,13 @@
       if (bytes < 1024) return `${bytes} B`;
       if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
       return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+    }
+
+    function normalizeRepo(raw) {
+      return raw.trim()
+        .replace(/^https?:\/\/github\.com\//i, '')
+        .replace(/\.git$/i, '')
+        .replace(/^\/|\/$/g, '');
     }
 
     function normalizePaths(paths) {
@@ -349,7 +368,7 @@
 
     pushBtn.addEventListener('click', async () => {
       const token = tokenInput.value.trim();
-      const repo = document.getElementById('repo').value.trim();
+      const repo = normalizeRepo(document.getElementById('repo').value);
       const branch = document.getElementById('branch').value.trim() || 'main';
       const prefix = document.getElementById('prefix').value.trim().replace(/^\/|\/$/g, '');
       const message = document.getElementById('message').value.trim() || 'Upload ZIP contents';
@@ -362,6 +381,8 @@
       }
 
       pushBtn.disabled = true;
+      notifyAndroid('startUpload', `Uploading to ${repo}...`);
+
       try {
         log(`1. Fetching HEAD of ${repo} (${branch})...`);
         const refData = await ghFetch(`/repos/${repo}/git/ref/heads/${branch}`, token);
@@ -369,18 +390,31 @@
         const commitData = await ghFetch(`/repos/${repo}/git/commits/${latestCommitSha}`, token);
         const baseTreeSha = commitData.tree.sha;
 
-        log(`2. Uploading ${selected.length} file(s)...`);
+        log(`2. Uploading ${selected.length} file(s) in parallel batches of 5...`);
         const treeItems = [];
-        for (let i = 0; i < selected.length; i++) {
-          const item = selected[i];
-          const base64 = await item.entry.async('base64');
-          const targetPath = prefix ? `${prefix}/${item.cleanPath}` : item.cleanPath;
-          const blob = await ghFetch(`/repos/${repo}/git/blobs`, token, {
-            method: 'POST',
-            body: JSON.stringify({ content: base64, encoding: 'base64' })
-          });
-          treeItems.push({ path: targetPath, mode: '100644', type: 'blob', sha: blob.sha });
-          if ((i + 1) % 5 === 0 || i + 1 === selected.length) log(`   Uploaded ${i + 1}/${selected.length}`);
+        const BATCH_SIZE = 5;
+        let completed = 0;
+
+        for (let i = 0; i < selected.length; i += BATCH_SIZE) {
+          const batch = selected.slice(i, i + BATCH_SIZE);
+          const batchResults = await Promise.all(
+            batch.map(async (item) => {
+              const base64 = await item.entry.async('base64');
+              const targetPath = prefix ? `${prefix}/${item.cleanPath}` : item.cleanPath;
+              const blob = await ghFetch(`/repos/${repo}/git/blobs`, token, {
+                method: 'POST',
+                body: JSON.stringify({ content: base64, encoding: 'base64' })
+              });
+              return { path: targetPath, mode: '100644', type: 'blob', sha: blob.sha };
+            })
+          );
+
+          treeItems.push(...batchResults);
+          completed += batch.length;
+          notifyAndroid('updateProgress', completed, selected.length);
+          if (completed % 20 === 0 || completed === selected.length) {
+            log(`   Uploaded ${completed}/${selected.length}`);
+          }
         }
 
         log('3. Creating tree...');
@@ -400,8 +434,10 @@
         });
 
         log(`Done! Commit SHA: ${newCommit.sha}`);
+        notifyAndroid('finishUpload', `Uploaded ${selected.length} files to ${repo}`);
       } catch (err) {
         log(`Failed: ${err.message}`);
+        notifyAndroid('finishUpload', `Upload failed: ${err.message}`);
       } finally {
         updateSummary();
       }

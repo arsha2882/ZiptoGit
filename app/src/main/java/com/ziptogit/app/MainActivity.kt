@@ -1,9 +1,14 @@
 package com.ziptogit.app
 
+import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.view.WindowManager
+import android.webkit.JavascriptInterface
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebSettings
@@ -11,6 +16,7 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
 
 class MainActivity : AppCompatActivity() {
     private lateinit var webView: WebView
@@ -36,20 +42,69 @@ class MainActivity : AppCompatActivity() {
         filePathCallback = null
     }
 
+    private val notificationPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { /* optional */ }
+
+    inner class AndroidBridge {
+        @JavascriptInterface
+        fun startUpload(text: String) {
+            runOnUiThread {
+                window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                val intent = Intent(this@MainActivity, UploadKeepAliveService::class.java).apply {
+                    action = UploadKeepAliveService.ACTION_START
+                    putExtra(UploadKeepAliveService.EXTRA_TEXT, text)
+                }
+                ContextCompat.startForegroundService(this@MainActivity, intent)
+            }
+        }
+
+        @JavascriptInterface
+        fun updateProgress(current: Int, total: Int) {
+            val intent = Intent(this@MainActivity, UploadKeepAliveService::class.java).apply {
+                action = UploadKeepAliveService.ACTION_UPDATE
+                putExtra(UploadKeepAliveService.EXTRA_CURRENT, current)
+                putExtra(UploadKeepAliveService.EXTRA_TOTAL, total)
+            }
+            startService(intent)
+        }
+
+        @JavascriptInterface
+        fun finishUpload(summary: String) {
+            runOnUiThread {
+                window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                val intent = Intent(this@MainActivity, UploadKeepAliveService::class.java).apply {
+                    action = UploadKeepAliveService.ACTION_STOP
+                }
+                startService(intent)
+            }
+        }
+    }
+
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
+                != PackageManager.PERMISSION_GRANTED
+            ) {
+                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }
+
         webView = WebView(this)
         setContentView(webView)
 
         webView.settings.apply {
             javaScriptEnabled = true
-            domStorageEnabled = true // Enables localStorage for PAT & Dark Mode
+            domStorageEnabled = true
             allowFileAccess = true
             allowContentAccess = true
             mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
         }
 
+        webView.addJavascriptInterface(AndroidBridge(), "AndroidBridge")
         webView.webViewClient = WebViewClient()
         webView.webChromeClient = object : WebChromeClient() {
             override fun onShowFileChooser(
